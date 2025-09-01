@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Comunitat Valenciana — Control orgánico con mapa</title>
+<link rel="preconnect" href="https://unpkg.com">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+  integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+  integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<style>
+:root{
+  --bg:#0f1115; --panel:#171a21; --muted:#9aa3b2; --text:#e8ecf1;
+  --accent:#4da3ff; --accent-2:#7cf29c; --danger:#ff6b6b; --warning:#ffd166;
+  --card:#11141a; --border:#202534;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0; background:linear-gradient(180deg,#0f1115 0%, #0e131a 100%); color:var(--text);
+  font-family: system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, Noto Sans, Helvetica, Arial;}
+
+header{padding:24px 20px; border-bottom:1px solid var(--border); background:rgba(17,20,26,.6);
+  backdrop-filter:saturate(130%) blur(6px); position:sticky; top:0; z-index:10}
+header h1{margin:0; font-size:20px}
+header p{margin:6px 0 0; color:var(--muted); font-size:13px}
+
+.wrap{padding:18px; max-width:1400px; margin:0 auto}
+.grid{display:grid; gap:16px; grid-template-columns: 330px 1fr}
+@media (max-width: 1100px){ .grid{grid-template-columns:1fr} }
+.panel{background:var(--panel); border:1px solid var(--border); border-radius:14px; padding:16px}
+.panel h2{margin:0 0 10px; font-size:16px}
+.panel .sub{color:var(--muted); margin:0 0 12px; font-size:13px}
+.row{display:flex; gap:10px; align-items:center; margin:10px 0}
+.row label{font-size:13px; color:var(--muted); min-width:120px}
+select, input[type="number"], input[type="text"], input[type="file"]{
+  width:100%; background:#0f1218; color:var(--text); border:1px solid var(--border);
+  padding:10px 12px; border-radius:10px; font-size:14px; outline:none;
+}
+button{background:var(--accent); color:#08101a; border:none; padding:10px 14px; border-radius:10px; cursor:pointer;
+  font-weight:600; letter-spacing:.2px}
+button.ghost{ background:transparent; color:var(--text); border:1px solid var(--border) }
+button.warn{ background:var(--warning); color:#201400 }
+button.danger{ background:var(--danger); color:#200 }
+.btns{display:flex; gap:10px; flex-wrap:wrap; margin-top:8px}
+
+.cards{display:grid; grid-template-columns: repeat(3,1fr); gap:12px}
+@media (max-width: 1100px){ .cards{grid-template-columns:1fr 1fr} }
+@media (max-width: 700px){ .cards{grid-template-columns:1fr} }
+.card{background:var(--card); border:1px solid var(--border); border-radius:12px; padding:14px}
+.card h3{margin:0; font-size:14px; color:var(--muted); font-weight:600}
+.card .n{font-size:28px; font-weight:800; margin-top:6px}
+
+.two{display:grid; grid-template-columns: 1fr 1fr; gap:12px}
+@media (max-width: 1100px){ .two{grid-template-columns:1fr} }
+#map{height:420px; width:100%; border-radius:12px; border:1px solid var(--border)}
+
+.search{display:flex; gap:8px}
+.search input{flex:1}
+.muted{ color:var(--muted) }
+.small{font-size:12px}
+.pill{display:inline-block; padding:3px 8px; border-radius:999px; font-size:12px;
+  border:1px solid var(--border); background:#0d1218; color:var(--muted)}
+
+table{width:100%; border-collapse: collapse; margin-top:12px; border:1px solid var(--border);
+  overflow:hidden; border-radius:12px}
+thead th{background:#0f1218; position:sticky; top:82px; z-index:4; text-align:left; padding:10px;
+  font-size:12px; color:var(--muted); border-bottom:1px solid var(--border)}
+tbody td{border-top:1px solid #151a24; padding:10px; font-size:14px}
+tbody tr:hover{ background:#121722 }
+.footnote{ color:var(--muted); font-size:12px; margin-top:10px }
+.badge{font-size:11px; border:1px solid var(--border); padding:2px 6px; border-radius:6px; margin-left:6px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Comunitat Valenciana — Control orgánico (mapa, filtros y exportación)</h1>
+  <p>Importa CSV, filtra por provincia/comarca/rol, visualiza en mapa (si hay lat/lng) y exporta CSV por vista, provincia, rol o referentes.</p>
+</header>
+
+<div class="wrap">
+  <div class="grid">
+    <!-- Sidebar -->
+    <section class="panel">
+      <h2>Datos y filtros</h2>
+      <p class="sub">
+        Cabeceras reconocidas: <strong>municipio</strong>, <strong>provincia</strong>, <em>comarca</em> (opcional),
+        <strong>personas</strong>, <em>rol</em>, <em>disponibilidad</em>, <em>referente</em>, <em>lat</em>, <em>lng</em>.
+      </p>
+
+      <div class="row">
+        <label for="file">Cargar CSV</label>
+        <input id="file" type="file" accept=".csv" />
+      </div>
+      <div class="row">
+        <label for="geo">Cargar límites (GeoJSON)</label>
+        <input id="geo" type="file" accept=".json,.geojson" />
+      </div>
+
+      <div class="row">
+        <label for="prov">Provincia</label>
+        <select id="prov">
+          <option value="">Todas</option>
+          <option value="Castellón">Castellón</option>
+          <option value="Valencia">Valencia</option>
+          <option value="Alicante">Alicante</option>
+        </select>
+      </div>
+
+      <div class="row">
+        <label for="comarca">Comarca</label>
+        <select id="comarca">
+          <option value="">Todas</option>
+        </select>
+      </div>
+
+      <div class="row">
+        <label for="rol">Rol</label>
+        <select id="rol">
+          <option value="">Todos</option>
+          <option>Afiliado</option>
+          <option>Simpatizante</option>
+          <option>Coordinador comarcal</option>
+          <option>Coordinador municipal</option>
+          <option>Provincial</option>
+        </select>
+      </div>
+
+      <div class="row">
+        <label for="ref">Referente</label>
+        <select id="ref">
+          <option value="">Todos</option>
+          <option value="sí">Sí</option>
+          <option value="no">No</option>
+        </select>
+      </div>
+
+      <div class="row">
+        <label for="q">Buscar</label>
+        <div class="search">
+          <input type="text" id="q" placeholder="Buscar municipio…"/>
+          <button class="ghost" id="clear">Limpiar</button>
+        </div>
+      </div>
+
+      <div class="btns">
+        <button id="exportView">Exportar CSV (vista)</button>
+        <button class="ghost" id="exportCS">CSV Castellón</button>
+        <button class="ghost" id="exportVL">CSV Valencia</button>
+        <button class="ghost" id="exportAL">CSV Alicante</button>
+        <button class="ghost" id="exportRefs">CSV Referentes</button>
+        <button class="ghost" id="exportByRol">CSV por Rol</button>
+      </div>
+
+      <div class="btns">
+        <button class="warn" id="plantilla">Descargar plantilla CSV</button>
+      </div>
+
+      <p class="footnote">
+        Si tu CSV incluye <span class="pill">lat</span> y <span class="pill">lng</span>, el mapa mostrará marcadores por municipio (tamaño según personas).
+        Si no, verás burbujas por provincia. Puedes cargar un <em>GeoJSON</em> para dibujar límites comarcales.
+      </p>
+    </section>
+
+    <!-- Main -->
+    <section class="panel">
+      <div class="two">
+        <div>
+          <div id="map"></div>
+        </div>
+        <div>
+          <div class="cards" id="cards">
+            <div class="card"><h3>Total personas</h3><div class="n" id="k_total">0</div></div>
+            <div class="card"><h3>Castellón</h3><div class="n" id="k_cs">0</div></div>
+            <div class="card"><h3>Valencia</h3><div class="n" id="k_vl">0</div></div>
+            <div class="card"><h3>Alicante</h3><div class="n" id="k_al">0</div></div>
+            <div class="card"><h3>Municipios activos (vista)</h3><div class="n" id="k_rows">0</div></div>
+            <div class="card"><h3>Personas (vista)</h3><div class="n" id="k_view">0</div></div>
+          </div>
+        </div>
+      </div>
+
+      <table id="table">
+        <thead>
+          <tr>
+            <th>Municipio</th>
+            <th>Comarca</th>
+            <th>Provincia</th>
+            <th>Rol <span class="badge">opcional</span></th>
+            <th>Disponibilidad <span class="badge">opcional</span></th>
+            <th>Referente <span class="badge">opcional</span></th>
+            <th style="text-align:right">Personas</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+      <p class="footnote">Vista agrupada por municipio (suma <em>personas</em>). Las columnas extra se conservan si las aportas en el CSV.</p>
+    </section>
+  </div>
+</div>
+
+<script>
+// -------- Utilidades --------
+function toCSV(rows){
+  if(!rows.length) return '';
+  const headers = Object.keys(rows[0]);
+  const esc = v => (''+(v ?? '')).replace(/"/g,'""');
+  const out = [headers.join(',')].concat(rows.map(r => headers.map(h => `"${esc(r[h])}"`).join(',')));
+  return out.join('\\r\\n');
+}
+function download(filename, text, type='text/csv;charset=utf-8;'){
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], {type}));
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+// -------- Datos demo (editable) --------
+let rawRows = [
+  {municipio:'Castellón de la Plana', provincia:'Castellón', comarca:'La Plana Alta', personas:12, rol:'Afiliado', disponibilidad:'Alta', referente:'sí', lat:39.986, lng:-0.051},
+  {municipio:'Vila-real', provincia:'Castellón', comarca:'La Plana Baixa', personas:5, rol:'Afiliado', disponibilidad:'Media', referente:'no', lat:39.938, lng:-0.102},
+  {municipio:'Onda', provincia:'Castellón', comarca:'La Plana Baixa', personas:3, rol:'Simpatizante', disponibilidad:'Baja', referente:'no', lat:39.964, lng:-0.266},
+  {municipio:'València', provincia:'Valencia', comarca:"L'Horta", personas:18, rol:'Afiliado', disponibilidad:'Alta', referente:'sí', lat:39.4699, lng:-0.3763},
+  {municipio:'Torrent', provincia:'Valencia', comarca:"L'Horta", personas:7, rol:'Coordinador municipal', disponibilidad:'Alta', referente:'sí', lat:39.437, lng:-0.465},
+  {municipio:'Gandia', provincia:'Valencia', comarca:'La Safor', personas:4, rol:'Simpatizante', disponibilidad:'Media', referente:'no', lat:38.995, lng:-0.166},
+  {municipio:'Alacant', provincia:'Alicante', comarca:'Alacantí', personas:9, rol:'Afiliado', disponibilidad:'Alta', referente:'sí', lat:38.3452, lng:-0.481},
+  {municipio:'Elx', provincia:'Alicante', comarca:'Baix Vinalopó', personas:6, rol:'Afiliado', disponibilidad:'Media', referente:'no', lat:38.2699, lng:-0.7126},
+  {municipio:'Benidorm', provincia:'Alicante', comarca:'Marina Baixa', personas:2, rol:'Simpatizante', disponibilidad:'Baja', referente:'no', lat:38.536, lng:-0.129},
+];
+
+// Province centroids (fallback for bubbles)
+const PROV_CENTROIDS = {
+  'Castellón': {lat:40.2, lng:-0.2},
+  'Valencia': {lat:39.5, lng:-0.4},
+  'Alicante': {lat:38.5, lng:-0.5},
+};
+
+// Normalize headers
+function normalizeHeader(h){
+  const k = h.trim().toLowerCase();
+  if(['municipio','localidad','poblacion','población','city','town'].includes(k)) return 'municipio';
+  if(['provincia','province'].includes(k)) return 'provincia';
+  if(['comarca','zona','area','área','region','región'].includes(k)) return 'comarca';
+  if(['personas','afiliados','miembros','n','nº','num','numero','número','count'].includes(k)) return 'personas';
+  if(['rol','role','cargo','puesto'].includes(k)) return 'rol';
+  if(['disponibilidad','availability'].includes(k)) return 'disponibilidad';
+  if(['referente','referent','lider','líder'].includes(k)) return 'referente';
+  if(['lat','latitude','y'].includes(k)) return 'lat';
+  if(['lng','lon','long','longitud','x'].includes(k)) return 'lng';
+  return h.trim();
+}
+
+function parseCSV(text){
+  const lines = text.replace(/\\r/g,'').split('\\n').filter(Boolean);
+  if(!lines.length) return [];
+  const headers = lines[0].split(',').map(s => normalizeHeader(s.replace(/^"|"$|\\s+$/g,'')));
+  const idx = Object.fromEntries(['municipio','provincia','comarca','personas','rol','disponibilidad','referente','lat','lng']
+    .map(k => [k, headers.findIndex(h=>h===k)]));
+
+  const out = [];
+  for(let i=1;i<lines.length;i++){
+    const row = lines[i];
+    const parts = []; let cur='', inQ=false;
+    for(let j=0;j<row.length;j++){
+      const c=row[j];
+      if(c === '"'){ if(inQ && row[j+1] === '"'){cur+='"'; j++;} else inQ=!inQ; }
+      else if(c === ',' && !inQ){ parts.push(cur); cur=''; }
+      else{ cur+=c; }
+    }
+    parts.push(cur);
+    const get = ix => ix>=0 ? (parts[ix]||'').trim() : '';
+
+    const municipio = get(idx.municipio);
+    const provincia = get(idx.provincia);
+    if(!municipio || !provincia) continue;
+    const r = {
+      municipio,
+      provincia,
+      comarca: get(idx.comarca),
+      personas: Number(get(idx.personas) || '1') || 1,
+      rol: get(idx.rol),
+      disponibilidad: get(idx.disponibilidad),
+      referente: (get(idx.referente) || '').toLowerCase(),
+      lat: Number(get(idx.lat) || '') || null,
+      lng: Number(get(idx.lng) || '') || null,
+    };
+    out.push(r);
+  }
+  return out;
+}
+
+// Aggregate by municipio+provincia (keeping optional metadata if unique / first seen)
+function aggregate(rows){
+  const map = new Map();
+  for(const r of rows){
+    const key = (r.municipio+'|'+r.provincia).toLowerCase();
+    const found = map.get(key);
+    if(found){
+      found.personas += Number(r.personas)||0;
+      if(!found.comarca && r.comarca) found.comarca = r.comarca;
+      if(!found.rol && r.rol) found.rol = r.rol;
+      if(!found.disponibilidad && r.disponibilidad) found.disponibilidad = r.disponibilidad;
+      if(!found.referente && r.referente) found.referente = r.referente;
+      if((found.lat==null || found.lng==null) && r.lat!=null && r.lng!=null){ found.lat=r.lat; found.lng=r.lng; }
+    }else{
+      map.set(key, {
+        municipio:r.municipio, provincia:r.provincia, comarca:r.comarca||'',
+        personas: Number(r.personas)||0, rol:r.rol||'', disponibilidad:r.disponibilidad||'',
+        referente:r.referente||'', lat: r.lat ?? null, lng: r.lng ?? null
+      });
+    }
+  }
+  return Array.from(map.values()).sort((a,b)=> a.provincia.localeCompare(b.provincia) || a.municipio.localeCompare(b.municipio));
+}
+
+// ---- State & DOM ----
+let aggRows = aggregate(rawRows);
+const $tbody = document.querySelector('#table tbody');
+const $prov = document.querySelector('#prov');
+const $comarca = document.querySelector('#comarca');
+const $rol = document.querySelector('#rol');
+const $ref = document.querySelector('#ref');
+const $q = document.querySelector('#q');
+const $clear = document.querySelector('#clear');
+let geoLayer = null;
+
+// Leaflet init
+const map = L.map('map', {scrollWheelZoom:true}).setView([39.5,-0.4], 8);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 18, attribution: '&copy; OpenStreetMap'
+}).addTo(map);
+const markersLayer = L.layerGroup().addTo(map);
+
+function uniqueComarcas(rows, provincia=''){
+  const set = new Set();
+  rows.forEach(r => {
+    if(provincia && r.provincia !== provincia) return;
+    if(r.comarca) set.add(r.comarca);
+  });
+  return Array.from(set).sort();
+}
+function refreshComarcaOptions(){
+  const provincia = $prov.value;
+  const list = uniqueComarcas(aggRows, provincia);
+  $comarca.innerHTML = '<option value="">Todas</option>' + list.map(c => `<option value="${c}">${c}</option>`).join('');
+}
+
+function filteredView(){
+  const provincia = $prov.value.trim();
+  const comarca = $comarca.value.trim();
+  const rol = $rol.value.trim();
+  const ref = $ref.value.trim();
+  const q = $q.value.trim().toLowerCase();
+
+  return aggRows.filter(r => {
+    if(provincia && r.provincia !== provincia) return false;
+    if(comarca && r.comarca !== comarca) return false;
+    if(rol && (r.rol||'') !== rol) return false;
+    if(ref && (r.referente||'') !== ref) return false;
+    if(q && !r.municipio.toLowerCase().includes(q)) return false;
+    return true;
+  });
+}
+
+function renderTable(){
+  const view = filteredView();
+  $tbody.innerHTML = view.map(r => `
+    <tr>
+      <td>${r.municipio}</td>
+      <td class="muted">${r.comarca||''}</td>
+      <td class="muted">${r.provincia}</td>
+      <td>${r.rol||''}</td>
+      <td>${r.disponibilidad||''}</td>
+      <td>${r.referente||''}</td>
+      <td style="text-align:right; font-variant-numeric: tabular-nums">${r.personas}</td>
+    </tr>
+  `).join('');
+  const sum = rows => rows.reduce((a,b)=>a + (Number(b.personas)||0), 0);
+  const all = aggRows;
+  document.getElementById('k_rows').textContent = view.length;
+  document.getElementById('k_view').textContent = sum(view);
+  document.getElementById('k_total').textContent = sum(all);
+  document.getElementById('k_cs').textContent = sum(all.filter(r=>r.provincia==='Castellón'));
+  document.getElementById('k_vl').textContent = sum(all.filter(r=>r.provincia==='Valencia'));
+  document.getElementById('k_al').textContent = sum(all.filter(r=>r.provincia==='Alicante'));
+}
+
+function renderMap(){
+  const view = filteredView();
+  markersLayer.clearLayers();
+
+  // If any row has lat/lng => plot by municipality
+  const hasCoords = view.some(r => r.lat!=null && r.lng!=null);
+  if(hasCoords){
+    const ms = [];
+    view.forEach(r => {
+      if(r.lat==null || r.lng==null) return;
+      const radius = 2000 * Math.cbrt(Math.max(1, r.personas)); // scale gently
+      const m = L.circleMarker([r.lat, r.lng], {
+        radius: Math.max(6, Math.cbrt(r.personas)*4),
+        weight: 1, color: '#4da3ff', fillColor:'#4da3ff', fillOpacity:0.35
+      }).bindPopup(`<b>${r.municipio}</b><br>${r.provincia}${r.comarca? ' · '+r.comarca : ''}<br><b>${r.personas}</b> personas`);
+      ms.push(m); m.addTo(markersLayer);
+    });
+    if(ms.length){
+      const g = L.featureGroup(ms);
+      map.fitBounds(g.getBounds().pad(0.2));
+    }
+  }else{
+    // Fallback: bubbles at province centroids
+    const byProv = {};
+    view.forEach(r => {
+      byProv[r.provincia] = (byProv[r.provincia]||0) + (Number(r.personas)||0);
+    });
+    const ms = [];
+    Object.keys(byProv).forEach(p => {
+      const c = PROV_CENTROIDS[p];
+      if(!c) return;
+      const count = byProv[p];
+      const m = L.circleMarker([c.lat, c.lng], {
+        radius: Math.max(8, Math.cbrt(count)*5),
+        weight: 2, color:'#7cf29c', fillColor:'#7cf29c', fillOpacity:0.35
+      }).bindPopup(`<b>${p}</b><br><b>${count}</b> personas`);
+      ms.push(m); m.addTo(markersLayer);
+    });
+    if(ms.length){
+      const g = L.featureGroup(ms);
+      map.fitBounds(g.getBounds().pad(0.25));
+    }
+  }
+}
+
+function renderAll(){
+  refreshComarcaOptions();
+  renderTable();
+  renderMap();
+}
+
+// --- Events ---
+document.getElementById('file').addEventListener('change', (ev)=>{
+  const f = ev.target.files[0]; if(!f) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    const rows = parseCSV(e.target.result);
+    if(!rows.length){ alert('No se han encontrado filas válidas. Revisa las cabeceras.'); return; }
+    rawRows = rows; aggRows = aggregate(rawRows); renderAll();
+  };
+  reader.readAsText(f, 'utf-8');
+});
+
+document.getElementById('geo').addEventListener('change', (ev)=>{
+  const f = ev.target.files[0]; if(!f) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    try{
+      const gj = JSON.parse(e.target.result);
+      if(geoLayer){ map.removeLayer(geoLayer); }
+      geoLayer = L.geoJSON(gj, { style: { color:'#ffd166', weight:1, fillOpacity:0.05 } }).addTo(map);
+      try{ map.fitBounds(geoLayer.getBounds().pad(0.15)); } catch{}
+    }catch(err){
+      alert('GeoJSON inválido.');
+    }
+  };
+  reader.readAsText(f, 'utf-8');
+});
+
+$prov.addEventListener('change', ()=>{ refreshComarcaOptions(); renderTable(); renderMap(); });
+$comarca.addEventListener('change', ()=>{ renderTable(); renderMap(); });
+$rol.addEventListener('change', ()=>{ renderTable(); renderMap(); });
+$ref.addEventListener('change', ()=>{ renderTable(); renderMap(); });
+$q.addEventListener('input', ()=>{ renderTable(); renderMap(); });
+$clear.addEventListener('click', ()=>{ $q.value=''; renderTable(); renderMap(); });
+
+// Exportaciones
+document.getElementById('exportView').addEventListener('click', ()=>{
+  const view = filteredView();
+  const csv = toCSV(view);
+  const provincia = $prov.value.trim();
+  const comarca = $comarca.value.trim();
+  const rol = $rol.value.trim();
+  const ref = $ref.value.trim();
+  const name = `cv_export${provincia?`_${provincia}`:''}${comarca?`_${comarca}`:''}${rol?`_${rol}`:''}${ref?`_${ref}`:''}.csv`;
+  download(name, csv);
+});
+function exportProvincia(p){
+  const rows = aggRows.filter(r=> r.provincia === p);
+  if(!rows.length){ alert('No hay datos para '+p); return; }
+  download(`cv_${p}.csv`, toCSV(rows));
+}
+document.getElementById('exportCS').addEventListener('click', ()=> exportProvincia('Castellón'));
+document.getElementById('exportVL').addEventListener('click', ()=> exportProvincia('Valencia'));
+document.getElementById('exportAL').addEventListener('click', ()=> exportProvincia('Alicante'));
+
+document.getElementById('exportRefs').addEventListener('click', ()=>{
+  const rows = aggRows.filter(r => (r.referente||'').toLowerCase()==='sí');
+  if(!rows.length){ alert('No hay referentes marcados (valor “sí”).'); return; }
+  download('cv_referentes.csv', toCSV(rows));
+});
+document.getElementById('exportByRol').addEventListener('click', ()=>{
+  const rolMap = {};
+  aggRows.forEach(r => {
+    const k = (r.rol||'Sin rol').trim() || 'Sin rol';
+    (rolMap[k] ||= []).push(r);
+  });
+  const zipNote = Object.keys(rolMap).map(k => `Archivo: rol_${k.replace(/\\s+/g,'_')}.csv -> ${rolMap[k].length} filas`).join('\\n');
+  // No zip natively without libs; export one by one:
+  Object.keys(rolMap).forEach(k => {
+    download(`rol_${k.replace(/\\s+/g,'_')}.csv`, toCSV(rolMap[k]));
+  });
+  alert('Se han descargado los CSV por rol.\\n\\n'+zipNote);
+});
+
+document.getElementById('plantilla').addEventListener('click', ()=>{
+  const tpl = [
+    {municipio:'', provincia:'', comarca:'', personas:1, rol:'', disponibilidad:'', referente:'no', lat:'', lng:''}
+  ];
+  download('plantilla_cv.csv', toCSV(tpl));
+});
+
+// Init
+renderAll();
+</script>
+</body>
+</html>
